@@ -3,8 +3,9 @@
 M.Sc. Mechatronics & Robotics, Hochschule Schmalkalden
 
 Conveyor station logic with an E-Stop fault latch, written in CODESYS ST and
-ported to Siemens TIA Portal SCL, tested in simulation on both platforms, plus a
-Python monitoring pipeline that runs on mock data. No physical hardware.
+ported to Siemens TIA Portal SCL, tested in simulation on both platforms (SCL
+before the reset fix), plus a Python monitoring pipeline that runs on mock data.
+No physical hardware.
 
 Full write-up: **[Smart Production Cell](projects/smart-production-cell/)**
 
@@ -79,8 +80,8 @@ flowchart LR
 
 ## Status and Next Step
 
-PLC logic tested in simulation on two platforms; Python pipeline runs on mock
-data; OPC UA not working yet.
+PLC logic tested in simulation on two platforms (SCL before the reset fix);
+Python pipeline runs on mock data; OPC UA not working yet.
 
 **Next step:** OPC UA between the CODESYS Control Win server and a Python
 `asyncua` client, reading and writing the conveyor variables. The first attempt

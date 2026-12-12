@@ -1,4 +1,4 @@
-# Smart Production Cell — PLC + OPC UA + Python Integration
+# Smart Production Cell — PLC Logic and Python Monitoring
 
 **Abhishek Raghunath** | M.Sc. Mechatronics & Robotics, Hochschule Schmalkalden
 github.com/Abibrdwj/plc-projects
@@ -59,8 +59,8 @@ replaced it with the ST function block before porting to SCL.
 ## PLCSIM V20 Verification (Aug 2026, trial since expired)
 
 I tested `FB_SmartConveyor` on S7-PLCSIM V20 (standard) by forcing inputs in a
-watch table and stepping single scans. Screenshots of each step are in
-`tia-portal/screenshots/`.
+watch table and stepping single scans. Screenshots of 8 watch-table states are
+in `tia-portal/screenshots/`.
 
 **Fault latch sequence.** E-Stop forced → `FaultActive` TRUE → E-Stop released
 → `FaultActive` stays TRUE → `ResetButton` forced → `FaultActive` FALSE →
@@ -68,9 +68,8 @@ watch table and stepping single scans. Screenshots of each step are in
 code.
 
 **Counter rollover.** I set `CountResetLimit` to 5 for the test (9999 in the
-block) and stepped single scans. CV reached 5; on the next scan the reset fired,
-CV went to 0, and a CU pulse in that same scan was not counted. `CTU_INT` gives
-the reset priority over CU, as IEC 61131-3 specifies.
+block) and stepped single scans. CV reached 5 (Boundary screenshot), the reset
+fired on the next scan, and the next part counted 1 (Restart screenshot).
 
 **Temperature alarm boundaries.** `TempAlarmHigh` at 85.0 °C and `TempAlarmLow`
 at 3.0 °C against the 80.0 / 5.0 °C limits, each tested on its own.
@@ -145,7 +144,8 @@ FALSE→TRUE transition, so dwell time does not matter.
 `StartButton` held, the motor would restart the moment E-Stop is released.
 `FaultLatch` stays set until `ResetButton`, and `Motor_Run` then still needs
 `StartButton`. Keeping Reset and Start on two inputs gives the operator a
-deliberate step between clearing the fault and running the motor. The reset
+deliberate step between clearing the fault and running the motor, as long as
+Start is not held during Reset (see Limitations). The reset
 condition includes `EStopButton`, so Reset does nothing while E-Stop is still
 pressed. ISO 13849 reasoning applied in the E-Stop latch (simulation).
 
@@ -197,7 +197,7 @@ The dashboard and summary panel are checked against three fixture CSVs in
 ## Roadmap
 
 - **Done — CODESYS ST block.** 0 errors / 0 warnings.
-- **Done — TIA Portal SCL port.** Tested on PLCSIM V20 (trial since expired), 0 errors / 0 warnings.
+- **Done — TIA Portal SCL port.** Tested on PLCSIM V20 (trial since expired; SCL before the reset fix), 0 errors / 0 warnings.
 - **Done — Python monitoring pipeline (mock data).** Generation → logging → polling → dashboard → alarm summary.
 - **Next step — CODESYS OPC UA.** CODESYS Control Win OPC UA server + Python `asyncua` client reading and writing conveyor variables. First pass hit `BadIdentityTokenInvalid`; the fix to try is anonymous access or a device-user login. Fallback: Modbus TCP.
 - **Then — pytest suite.** 6–8 test cases against the conveyor logic in simulation: E-Stop mid-run, start while latched, reset with E-Stop still pressed, one count per rising edge, 9999 rollover, temperature thresholds. Plus a short test report.
@@ -216,6 +216,6 @@ The dashboard and summary panel are checked against three fixture CSVs in
 ## Stack
 
 CODESYS V3 (IEC 61131-3, Structured Text) · Siemens TIA Portal V20 (SCL) ·
-S7-1200 CPU 1214C · PLCSIM V20 · Python (pandas, NumPy, matplotlib) · Git
+S7-1200 CPU 1214C · PLCSIM V20 · Python (matplotlib, csv) · Git
 
 `asyncua` (client written against CODESYS; not connecting yet)
