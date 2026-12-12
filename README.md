@@ -99,8 +99,10 @@ that, a pytest suite of 6–8 cases against the conveyor logic in simulation.
 
 ```
 plc-projects/
-└── projects/
-    └── smart-production-cell/   PLC logic (CODESYS, TIA Portal), Python monitoring, screenshots
+├── projects/
+│   └── smart-production-cell/   PLC logic (CODESYS, TIA Portal), Python monitoring, screenshots
+└── plc-examples/                7 CODESYS programs: motor on/off, timers/counters, analog sensors,
+                                 pick-and-place sequencing, safety circuits, conveyor FB, edge detection
 ```
 
 ## Stack
