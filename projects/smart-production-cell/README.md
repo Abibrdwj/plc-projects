@@ -1,219 +1,221 @@
-# Smart Production Cell — PLC + OPC-UA + Python Integration
+# Smart Production Cell — PLC Logic and Python Monitoring
 
 **Abhishek Raghunath** | M.Sc. Mechatronics & Robotics, Hochschule Schmalkalden
 github.com/Abibrdwj/plc-projects
 
-Cross-platform industrial automation build: safety-critical PLC logic implemented
-on two platforms (CODESYS ST, Siemens TIA Portal SCL), paired with a Python
-monitoring pipeline built to the same shape a live OPC-UA feed would need.
-Simulation-based — PLCSIM V20 and CODESYS simulation, no physical hardware.
+Conveyor station block (`FB_SmartConveyor`: E-Stop fault latch, edge-triggered
+item counter, two temperature alarms) that I wrote in CODESYS Structured Text,
+ported to Siemens TIA Portal SCL for an S7-1200, and tested on PLCSIM V20 by
+forcing inputs from a watch table. A Python pipeline logs, plots and summarises
+mock sensor data. Simulation only: CODESYS simulation and PLCSIM V20 (trial
+licence, since expired). No physical hardware. OPC UA is not working yet.
 
 ## Repository Map
 
 ```
 smart-production-cell/
-├── codesys/                  Canonical CODESYS ST implementation (FB_SmartConveyor)
-│   ├── ladder-v1-superseded/ Earlier Ladder Diagram attempt — kept to show iteration
-│   └── opcua-attempt/        CODESYS OPC-UA client scripts (asyncua)
-├── tia-portal/                TIA Portal SCL port, S7-1200, PLCSIM-verified
-└── python-monitoring/         Mock-data monitoring pipeline
-    └── fixtures/              Known-answer test fixtures for dashboard/summary verification
+├── codesys/                  CODESYS ST implementation (FB_SmartConveyor)
+│   ├── ladder-v1-superseded/ Earlier Ladder Diagram version, replaced by the ST block
+│   ├── opcua-attempt/        Python asyncua client scripts (not connecting yet)
+│   └── screenshots/          Declarations, logic, device tree, E-Stop reset test
+├── tia-portal/               TIA Portal SCL port for S7-1200 (FB_SmartConveyor.scl)
+│   └── screenshots/          Code (before the reset fix), interface, OB1 call, 8 PLCSIM watch tables
+└── python-monitoring/        Mock-data monitoring pipeline (notebook)
+    └── fixtures/             3 CSV fixtures for checking dashboard and summary
 ```
 
-## What This Is
+## What It Does
 
-An integrated station controller — motor safety interlock, edge-triggered item
-counting with rollover protection, dual-threshold temperature alarming, and a
-manual-reset E-Stop fault latch — built first in CODESYS (Structured Text), then
-independently re-implemented in Siemens TIA Portal (SCL) targeting an S7-1200,
-to prove the logic design travels across platforms rather than being tied to
-one toolchain.
+- **E-Stop fault latch.** E-Stop sets `FaultLatch`, which drops `Motor_Run`.
+  The latch stays set after E-Stop is released until `ResetButton` is pressed;
+  Reset has no effect while E-Stop is still pressed, and `StartButton` has no
+  effect while the latch is set.
+- **Item counter.** `R_TRIG` on `PartSensor` feeds `CTU_INT`, so one part gives
+  one count however long it blocks the sensor. `ItemCount` returns to 0 at
+  `CountResetLimit` (9999).
+- **Temperature alarms.** `TempAlarmHigh` above 80.0 °C, `TempAlarmLow` below
+  5.0 °C. They clear `SystemReady` but do not stop the motor.
+- **`SystemReady`** = no fault latch and no temperature alarm: one bit for an
+  HMI to poll.
+- **Two platforms.** The same block in CODESYS ST and in TIA Portal SCL.
+- **Python pipeline on mock data.** Generator, CSV logger, timed polling loop,
+  matplotlib dashboard and alarm summary. `next_reading()` is the only function
+  that produces data, so an OPC UA read can replace it without changing the
+  logging, dashboard or summary.
 
-An earlier CODESYS Ladder Diagram attempt (`codesys/ladder-v1-superseded/`) is
-kept in the repo rather than deleted — it documents the actual iteration path:
-ladder prototype → proper function-block design in Structured Text → ported to
-TIA/SCL.
-
-On the monitoring side: a Python pipeline (data generation, persistent CSV
-logging, a timed polling loop, a dashboard, and a summary analytics panel)
-built to the exact interface shape a real OPC-UA feed will plug into — the
-mock-data layer is the one thing standing between this and a live system, and
-why it's still mock is a specific, root-caused finding, not an unfinished corner.
+An earlier Ladder Diagram version is in `codesys/ladder-v1-superseded/`. I
+replaced it with the ST function block before porting to SCL.
 
 ## Status at a Glance
 
 | Layer | State |
 |---|---|
-| CODESYS ST — FB_SmartConveyor | Complete, simulation-tested, 0 errors / 0 warnings |
-| TIA Portal SCL — ported FB1 | Complete, PLCSIM-verified end-to-end (safety-latch sequence, counter rollover, dual-threshold temp alarms), 0 errors / 0 warnings — two real bugs found and fixed during verification |
-| Python monitoring pipeline | Complete on mock data — generation, logging, polling, dashboard, alarm summary |
-| OPC-UA (CODESYS) | Attempted, blocked on unresolved auth error (`BadIdentityTokenInvalid`) — pivoted to TIA. Root-cause + live rebuild planned as Stage 2. |
-| OPC-UA (TIA) | Blocked — root-caused, documented (see below). Not an open task. |
+| CODESYS ST — FB_SmartConveyor | Builds with 0 errors / 0 warnings. Fault latch sequence tested in simulation, including Reset with E-Stop held |
+| TIA Portal SCL — FB1 port | Tested on PLCSIM V20 (trial since expired): fault latch sequence, counter rollover, both temperature alarms. 0 errors / 0 warnings. 2 bugs found and fixed. E-Stop reset fix applied to the source after the trial; not compiled |
+| Python monitoring pipeline | Runs on mock data; dashboard and summary checked against 3 fixture CSVs |
+| OPC UA (CODESYS) | Not working: Python client rejected with `BadIdentityTokenInvalid` |
+| OPC UA (TIA) | PLCSIM V20 Standard does not offer an OPC UA server; I did not verify beyond that. |
 
-## Live PLCSIM Verification (17–28 Aug)
+## PLCSIM V20 Verification (Aug 2026, trial since expired)
 
-Full `FB_SmartConveyor` logic verified end-to-end on S7-PLCSIM V20, standard
-tier, via forced watch-table inputs and single-scan stepping.
+I tested `FB_SmartConveyor` on S7-PLCSIM V20 (standard) by forcing inputs in a
+watch table and stepping single scans. Screenshots of 8 watch-table states are
+in `tia-portal/screenshots/`.
 
-**Safety-latch sequence.** E-Stop tripped → `FaultActive` latches TRUE →
-E-Stop released → `FaultActive` remains TRUE (confirms release alone does not
-clear the fault) → `ResetButton` forced → `FaultActive` clears → `StartButton`
-forced → `Motor_Run` goes TRUE. Full sequence matches hand-traced logic exactly.
+**Fault latch sequence.** E-Stop forced → `FaultActive` TRUE → E-Stop released
+→ `FaultActive` stays TRUE → `ResetButton` forced → `FaultActive` FALSE →
+`StartButton` forced → `Motor_Run` TRUE. Each step matched my hand trace of the
+code.
 
-**Counter rollover.** `ItemCounter` (CTU_INT) tested at `CountResetLimit = 5`
-via single-scan stepping. Confirmed IEC 61131-3 reset-dominant behavior: CV
-reaches the limit value, the next CU pulse is silently dropped in the same
-scan the reset fires (not miscounted), CV then resets to 0.
+**Counter rollover.** I set `CountResetLimit` to 5 for the test (9999 in the
+block) and stepped single scans. CV reached 5 (Boundary screenshot), the reset
+fired on the next scan, and the next part counted 1 (Restart screenshot).
 
-**Temperature alarm boundary tests.** `TempAlarmHigh` and `TempAlarmLow`
-verified independently at threshold-crossing values (85.0°C / 3.0°C against
-80.0/5.0°C limits).
+**Temperature alarm boundaries.** `TempAlarmHigh` at 85.0 °C and `TempAlarmLow`
+at 3.0 °C against the 80.0 / 5.0 °C limits, each tested on its own.
 
-**Two real bugs found and fixed during this pass:**
+## Bugs Found in the TIA Port
 
-- `FaultActive` self-assignment — originally `#FaultActive := #FaultActive`,
-  never actually read `#FaultLatch`. Compiled clean at 0 errors/0 warnings
-  despite never reporting real fault state.
-- Missing `PartTrig` call — `R_TRIG` instance declared but never invoked in
-  the code body, so `ItemCount` stayed stuck at 0 regardless of sensor
-  activity. Also compiled clean. Root-caused via live CV-vs-ItemCount
-  mismatch on PLCSIM, not from a compile error.
+- **`FaultActive` assigned to itself.** The first SCL version had
+  `#FaultActive := #FaultActive;`, so the output never showed the latch. I found
+  it reading the code before the PLCSIM run and changed it to
+  `#FaultActive := #FaultLatch;`.
+- **Counter output never assigned.** In the PLCSIM watch table,
+  `#ItemCounter.CV` counted up on each `PartSensor` pulse while `ItemCount`
+  stayed at 0. The line `#ItemCount := #ItemCounter.CV;` was missing after the
+  `CTU_INT` call. Adding it fixed the output.
 
-Both are documented as a general finding: **a 0-errors/0-warnings compile
-confirms syntactic correctness, not completeness of design intent** — a
-declared-but-uncalled instance is invisible to the compiler.
+Both versions compiled with 0 errors / 0 warnings. The compiler caught neither
+bug; a code read-through caught the first and the watch table caught the
+second.
 
-## OPC-UA: Attempted, Root-Caused, Deferred
+## E-Stop Reset Fix (Both Platforms, Tested in CODESYS Simulation)
 
-Live OPC-UA is not running on either platform yet — but it wasn't for lack of
-trying, and both dead ends are documented rather than glossed over.
+The first reset condition, `IF FaultLatch AND ResetButton THEN`, ran after the
+E-Stop set in the same scan. With E-Stop pressed and Reset held, the latch was
+set and cleared again every scan, so `FaultActive` read FALSE and `StartButton`
+could run the motor. The PLCSIM run never hit this, because it reset only after
+releasing E-Stop; I found it in a code review. I changed the condition to
+`IF FaultLatch AND ResetButton AND EStopButton THEN` in both sources
+(`EStopButton` is normally closed: TRUE = released).
 
-**First attempt — CODESYS.** An OPC-UA server was brought up on CODESYS and
-was visible to UaExpert, but the Python client repeatedly failed to
-authenticate against it with `BadIdentityTokenInvalid`. The specific cause
-(security policy mismatch, token type, or certificate trust) wasn't isolated
-at the time — rather than sink further time into an undiagnosed auth failure
-with no clear next debugging step, the project pivoted to Siemens' native
-S7-1200 OPC-UA stack, which also matched the TIA port already underway.
-Scripts from this attempt: `codesys/opcua-attempt/`.
+Test in CODESYS simulation, writing the `_Sim` inputs in `PLC_PRG`; the fixed
+block builds with 0 errors / 0 warnings:
 
-**Second attempt — TIA / S7-1200.** Root-caused by direct testing, not
-assumed from documentation:
+| Step | Inputs | `FaultActive` | `Motor_Run` |
+|---|---|---|---|
+| 1 | Start state, E-Stop released | FALSE | FALSE |
+| 2 | E-Stop pressed | TRUE | FALSE |
+| 3 | E-Stop still pressed, Reset and Start held | TRUE | FALSE |
+| 4 | Reset, Start and E-Stop released | TRUE | FALSE |
+| 5 | Reset pulse | FALSE | FALSE |
+| 6 | Start pulse | FALSE | TRUE |
 
-> S7-PLCSIM V20 Standard does not support OPC-UA server functionality under
-> any configuration. OPC-UA requires PLCSIM Advanced, a separate and
-> higher-tier license not held for this project — and even under Advanced,
-> OPC-UA server support is limited to S7-1500 CPUs; the S7-1200 CPU 1214C
-> used here is excluded from that capability at any license tier.
+Step 3 is the case the old condition got wrong: by trace of the old code it
+gives `FaultActive` FALSE and `Motor_Run` TRUE. I did not run the old version
+in simulation. Screenshot of step 3:
 
-So the TIA path is blocked by a licensing/hardware tier, not a design gap or
-a repeat of the CODESYS auth problem. Stage 2 returns to CODESYS to actually
-isolate and fix the `BadIdentityTokenInvalid` cause — rather than route
-around it a second time — once the current mock-data Python pipeline
-(Stage 1) is complete. Two independent blockers, two independent root causes
-to chase down, one clear next step.
+![Step 3: FaultLatch stays TRUE with E-Stop pressed and Reset held](codesys/screenshots/watch_estop_held_reset_blocked.png)
+
+The SCL source has the same change, but the TIA Portal trial had expired, so
+it has not been compiled or run on PLCSIM.
+
+## OPC UA: Not Working Yet
+
+**First attempt — CODESYS.** My Python `asyncua` client was rejected by the
+CODESYS OPC UA server with `BadIdentityTokenInvalid`. I did not isolate whether
+the cause was the security policy, the token type or certificate trust. I then
+moved to the TIA Portal port to try OPC UA there. Scripts:
+`codesys/opcua-attempt/`.
+
+**Second attempt — TIA / PLCSIM.** PLCSIM V20 Standard does not offer an OPC UA
+server; I did not verify beyond that.
+
+**Next step.** CODESYS Control Win OPC UA server with anonymous access enabled,
+or a login as a device user. Modbus TCP if OPC UA still fails.
 
 ## Engineering Decisions
 
-**R_TRIG edge detection on the item sensor.** A plain NO contact counts every
-scan cycle while blocked — one item would register hundreds of false counts
-at PLC scan speed. R_TRIG fires exactly one pulse per 0→1 transition,
-independent of dwell time.
+**`R_TRIG` on the item sensor.** A plain contact on `PartSensor` would add one
+count per scan while a part blocks the sensor. `R_TRIG` gives one pulse per
+FALSE→TRUE transition, so dwell time does not matter.
 
-**Reset-dominant fault latch, mandatory manual reset.** A direct E-Stop
-interlock lets the motor restart the instant E-Stop is released — a safety
-violation. The latch requires a physically separate `ResetButton`
-acknowledgment, with reset guaranteed to win on a simultaneous set/reset.
-Designed around the manual-reset principles in IEC 62061 / ISO 13849
-(portfolio project, not a certified safety implementation) — but it closes a
-real scan-cycle hazard regardless: combining Reset and Start into one input
-removes the operator's deliberate decision point between "fault cleared" and
-"motor running."
+**Fault latch with a separate reset input.** With a direct E-Stop interlock and
+`StartButton` held, the motor would restart the moment E-Stop is released.
+`FaultLatch` stays set until `ResetButton`, and `Motor_Run` then still needs
+`StartButton`. Keeping Reset and Start on two inputs gives the operator a
+deliberate step between clearing the fault and running the motor, as long as
+Start is not held during Reset (see Limitations). The reset
+condition includes `EStopButton`, so Reset does nothing while E-Stop is still
+pressed. ISO 13849 reasoning applied in the E-Stop latch (simulation).
 
-**Counter rollover pinned to an explicit ceiling, not the type's max value.**
-`ItemCount` resets at a defined limit (9999) rather than silently wrapping at
-the INT boundary, so a long-running line can't wrap around undetected into a
-plausible-looking low count.
+**Counter limit set in the block.** `ItemCount` returns to 0 when it reaches
+`CountResetLimit` (9999). Without that reset, `CTU_INT` would stop counting at
+32767.
 
-**SystemReady composite status bit.** `SystemReady = NOT FaultLatch AND NOT
-TempAlarmHigh AND NOT TempAlarmLow` — one bit a SCADA/HMI layer can poll
-instead of querying multiple internal variables.
+**`SystemReady` composite bit.** `SystemReady := NOT FaultLatch AND NOT
+TempAlarmHigh AND NOT TempAlarmLow` — an HMI polls one bit instead of three.
 
-**Temperature alarms — advisory, not a motor interlock (open design
-question).** `TempAlarmHigh`/`TempAlarmLow` feed the `SystemReady` composite
-status bit for a supervisory (SCADA/HMI) layer, but nothing currently routes
-them into `Motor_Run`'s stop condition. Found via live PLCSIM testing (28
-Aug) — not a scrapped test, a design-boundary finding. Whether this is
-correct depends on what the sensor measures: advisory-only fits
-product/ambient monitoring (an immediate trip could itself cause harm, e.g.
-abrupt mid-cycle stop); a hard interlock fits motor thermal protection. This
-system's sensor role hasn't been pinned down, so the interlock question is an
-open, documented extension point rather than a closed decision. If motor
-thermal protection is required, the extension is mechanical: route
-`TempAlarmHigh` into the same reset-dominant OR condition currently guarding
-`FaultLatch`, so a temp trip requires the same deliberate `ResetButton`
-acknowledgment as an E-Stop trip, rather than auto-clearing when temperature
-drops back under threshold.
-
-## Deferred Scope
-
-**Sensor wire-break / fault detection — deferred, not attempted.** Requires
-S7-1200 native analog diagnostic bits, which depend on the Analog Values
-module (not yet completed) as a prerequisite. Scoped for a later hardening
-pass once the OPC-UA/dashboard chain is live.
+**Temperature alarms do not stop the motor (open design question).**
+`TempAlarmHigh` and `TempAlarmLow` clear `SystemReady`, but nothing routes them
+into `Motor_Run`. I noticed this during PLCSIM testing on 28 Aug 2026. For
+product or ambient temperature an alarm may be enough, and an abrupt stop
+mid-cycle can cause its own problems; for motor winding temperature it should
+trip the motor. The sensor role is not defined in this project, so I left it
+open. To make it a trip, set `FaultLatch` on `TempAlarmHigh` the same way E-Stop
+does, so it needs the same `ResetButton` acknowledgement.
 
 ## Platform Port: CODESYS ST → TIA Portal SCL
 
-Re-implemented on a second platform to prove the design travels, not just
-that it compiles once.
+I wrote the block in CODESYS first, then re-implemented it in TIA Portal SCL
+and downloaded it to a simulated S7-1200 CPU 1214C (firmware V4.7) on PLCSIM
+V20.
 
 | Issue hit during the port | Resolution |
 |---|---|
 | TIA's counter instruction is typed by variant | Used `CTU_INT` (not generic CTU) to match `ItemCount`'s INT type |
-| `CTU_INT` requires an explicit PV parameter | Wired `PV := CountResetLimit` to keep both platforms' rollover ceiling aligned |
+| `CTU_INT` requires an explicit PV parameter | Wired `PV := CountResetLimit` so both platforms roll over at the same value |
 | Reset parameter naming differs across platforms | TIA's `CTU_INT` uses `R`; CODESYS uses `RESET` |
-| `R_TRIG` instance placed in Temp instead of Static | Temp clears every scan; edge detection needs persistence — moved to Static |
-| `PartTrig` (R_TRIG) declared but never called | `ItemCount` stuck at 0 despite a clean compile — found via logic review against the CODESYS baseline, fixed |
-| `FaultActive` self-assigned instead of reading `FaultLatch` | Silently never reported fault state despite 0 errors/0 warnings — found and fixed during review |
-
-Full station compiles clean, downloaded to a simulated S7-1200 CPU 1214C
-(firmware V4.7) on PLCSIM V20. Full end-to-end safety-latch sequence verified
-live: forced E-Stop → `FaultActive` correctly latched TRUE → forced Reset →
-correctly cleared → forced Start → `Motor_Run` correctly triggered. Matches
-hand-traced logic exactly.
+| `R_TRIG` instance placed in Temp instead of Static | Temp clears every scan; edge detection needs the previous value, so moved to Static |
+| `ItemCount` not assigned from `ItemCounter.CV` | CV counted in the PLCSIM watch table while `ItemCount` stayed 0; added `#ItemCount := #ItemCounter.CV;` |
+| `FaultActive` assigned to itself | Output never showed the latch; found reading the code, changed to `#FaultActive := #FaultLatch;` |
 
 ## Python Monitoring Pipeline
 
 | Component | What it does |
 |---|---|
 | `next_reading()` | Mock sensor data generator |
-| `log_reading()` | CSV logger with real timestamping |
+| `log_reading()` | CSV logger with wall-clock timestamps |
 | `run_pipeline()` | Timed polling loop (`time.sleep()`-paced) tying generation and logging together |
-| Dashboard | Matplotlib temperature trend vs. real timestamp, with HIGH/LOW sustained-alarm markers overlaid |
+| Dashboard | Matplotlib temperature trend against log timestamp, with HIGH/LOW sustained-alarm markers |
 | Summary panel | Alarm counts, longest alarm streaks, uptime % — returned as a structured result |
 
-Dashboard and summary panel are both verified against known-answer test
-fixtures in `python-monitoring/fixtures/` (clean logs and hand-built
-alarm-crossing fixtures), not just eyeballed.
-
-Why mock data, by design: the pipeline is built to the interface shape a real
-OPC-UA read will drop into — `next_reading()` is the single seam that gets
-replaced. Nothing downstream (logging, dashboard, alarms) changes when that
-happens.
+The dashboard and summary panel are checked against three fixture CSVs in
+`python-monitoring/fixtures/` (`dashboard_verify.csv`, `pipeline_test.csv`,
+`test_alarm.csv`), including hand-built logs with known alarm crossings.
 
 ## Roadmap
 
-- **Phase A — CODESYS Foundation** ✅ Complete. Full safety logic, 0 errors/0 warnings.
-- **Phase B — TIA Portal Port** ✅ Complete. PLCSIM-verified, 0 errors/0 warnings.
-- **Phase C — Python Monitoring Pipeline (mock data)** ✅ Complete. Generation → logging → polling → dashboard → alarm summary.
-- **Phase D — CODESYS-Live OPC-UA (retry)** 📋 Planned, not yet successful. First pass hit an unresolved `BadIdentityTokenInvalid` auth error on the `asyncua` client and was shelved in favor of the TIA path; this phase returns to actually root-cause it and get a live read/subscribe working. Adds a second PLC ecosystem (CODESYS-family: WAGO, Beckhoff/TwinCAT) to the toolchain shown here.
-- **Phase E — Multi-Machine Handling** 📋 Planned. Extend the pipeline from single-source to multiple simulated machines/sensors feeding the same logging and alarm layer — not yet started.
-- **Phase F — Reliability Hardening** 📋 Planned. Reconnect-on-disconnect, malformed-read handling, locked-file handling — the gap between "a script" and "a monitoring system."
+- **Done — CODESYS ST block.** 0 errors / 0 warnings.
+- **Done — TIA Portal SCL port.** Tested on PLCSIM V20 (trial since expired; SCL before the reset fix), 0 errors / 0 warnings.
+- **Done — Python monitoring pipeline (mock data).** Generation → logging → polling → dashboard → alarm summary.
+- **Next step — CODESYS OPC UA.** CODESYS Control Win OPC UA server + Python `asyncua` client reading and writing conveyor variables. First pass hit `BadIdentityTokenInvalid`; the fix to try is anonymous access or a device-user login. Fallback: Modbus TCP.
+- **Then — pytest suite.** 6–8 test cases against the conveyor logic in simulation: E-Stop mid-run, start while latched, reset with E-Stop still pressed, one count per rising edge, 9999 rollover, temperature thresholds. Plus a short test report.
+- **Later — multi-machine handling.** Several simulated machines feeding the same logging and alarm layer.
+- **Later — reliability hardening.** Reconnect after disconnect, malformed-read handling, locked-file handling.
+
+## Limitations
+
+- Simulation only, no hardware. The TIA Portal and PLCSIM V20 trials have expired, so the TIA tests cannot be re-run as they are.
+- The E-Stop reset fix in the SCL source has not been compiled or run on PLCSIM, and the TIA code-body screenshot shows the line before the fix.
+- `StartButton` is level-triggered: if Start is held while Reset clears the latch, the motor starts on that scan.
+- No OPC UA or Modbus link: the Python pipeline reads mock data only.
+- Temperature alarms do not stop the motor.
+- No sensor wire-break detection.
 
 ## Stack
 
 CODESYS V3 (IEC 61131-3, Structured Text) · Siemens TIA Portal V20 (SCL) ·
-S7-1200 CPU 1214C · PLCSIM V20 · Python (pandas, NumPy, matplotlib) · Git
+S7-1200 CPU 1214C · PLCSIM V20 · Python (matplotlib, csv) · Git
 
-`asyncua` (first-pass client attempted against CODESYS, connection not yet
-live — Phase D retries this)
+`asyncua` (client written against CODESYS; not connecting yet)

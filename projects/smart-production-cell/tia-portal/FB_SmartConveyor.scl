@@ -40,7 +40,7 @@ BEGIN
 	    #FaultLatch := TRUE;
 	END_IF;
 	
-	IF #FaultLatch AND #ResetButton THEN
+	IF #FaultLatch AND #ResetButton AND #EStopButton THEN
 	    #FaultLatch := FALSE;
 	END_IF;
 	
