@@ -19,6 +19,9 @@ Full write-up: **[Smart Production Cell](projects/smart-production-cell/)**
   clears the `SystemReady` status bit.
 - **Two PLC platforms.** The same function block in CODESYS ST and in TIA Portal
   SCL for an S7-1200 CPU 1214C, with 6 porting issues documented.
+- **Ladder Diagram version.** My first CODESYS version of this logic was in Ladder Diagram:
+  [`ladder-v1-superseded/`](projects/smart-production-cell/codesys/ladder-v1-superseded/) (project file
+  and 3 screenshots). I replaced it with the ST function block before the TIA port.
 - **Python pipeline on mock data.** Generator → CSV log → polling loop →
   matplotlib dashboard → alarm summary, checked against 3 fixture CSVs.
 
