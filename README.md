@@ -94,7 +94,7 @@ that, a pytest suite of 6–8 cases against the conveyor logic in simulation.
 ## Limitations
 
 - Simulation only; no hardware.
-- The TIA Portal and PLCSIM V20 trials have expired; the E-Stop reset fix in the SCL source has not been compiled.
+- The TIA Portal and PLCSIM V20 trials have expired; the E-Stop reset and Start edge fixes in the SCL source have not been compiled.
 - The Python pipeline reads mock data; no PLC link yet.
 - PLCSIM V20 Standard does not offer an OPC UA server; I did not verify beyond that.
 - Temperature alarms do not stop the motor.

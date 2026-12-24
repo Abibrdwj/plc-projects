@@ -25,6 +25,7 @@ VERSION : 0.1
       LowTempLimit : Real := 5.0;
       CountResetLimit : Int := 9999;
       PartTrig {InstructionName := 'R_TRIG'; LibVersion := '1.0'; S7_SetPoint := 'False'} : R_TRIG;
+      StartTrig {InstructionName := 'R_TRIG'; LibVersion := '1.0'; S7_SetPoint := 'False'} : R_TRIG;
       ItemCounter {InstructionName := 'CTU_INT'; LibVersion := '1.0'} : CTU_INT;
    END_VAR
 
@@ -46,7 +47,8 @@ BEGIN
 	
 	#FaultActive := #FaultLatch;
 	
-	IF #StartButton AND NOT #FaultLatch THEN
+	#StartTrig(CLK := #StartButton);
+	IF #StartTrig.Q AND NOT #FaultLatch THEN
 	    #Motor_Run := TRUE;
 	END_IF;
 	

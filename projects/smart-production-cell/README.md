@@ -17,9 +17,9 @@ smart-production-cell/
 ├── codesys/                  CODESYS ST implementation (FB_SmartConveyor)
 │   ├── ladder-v1-superseded/ Earlier Ladder Diagram version, replaced by the ST block
 │   ├── opcua-attempt/        Python asyncua client scripts (not connecting yet)
-│   └── screenshots/          Declarations, logic, device tree, E-Stop reset test
+│   └── screenshots/          Declarations, logic, device tree, E-Stop reset test, Start edge test
 ├── tia-portal/               TIA Portal SCL port for S7-1200 (FB_SmartConveyor.scl)
-│   └── screenshots/          Code (before the reset fix), interface, OB1 call, 8 PLCSIM watch tables
+│   └── screenshots/          Code (before the reset and Start fixes), interface, OB1 call, 8 PLCSIM watch tables
 └── python-monitoring/        Mock-data monitoring pipeline (notebook)
     └── fixtures/             3 CSV fixtures for checking dashboard and summary
 ```
@@ -29,7 +29,8 @@ smart-production-cell/
 - **E-Stop fault latch.** E-Stop sets `FaultLatch`, which drops `Motor_Run`.
   The latch stays set after E-Stop is released until `ResetButton` is pressed;
   Reset has no effect while E-Stop is still pressed, and `StartButton` has no
-  effect while the latch is set.
+  effect while the latch is set. The motor starts only on a new Start press
+  (rising edge through `StartTrig`).
 - **Item counter.** `R_TRIG` on `PartSensor` feeds `CTU_INT`, so one part gives
   one count however long it blocks the sensor. `ItemCount` returns to 0 at
   `CountResetLimit` (9999).
@@ -50,8 +51,8 @@ replaced it with the ST function block before porting to SCL.
 
 | Layer | State |
 |---|---|
-| CODESYS ST — FB_SmartConveyor | Builds with 0 errors / 0 warnings. Fault latch sequence tested in simulation, including Reset with E-Stop held |
-| TIA Portal SCL — FB1 port | Tested on PLCSIM V20 (trial since expired): fault latch sequence, counter rollover, both temperature alarms. 0 errors / 0 warnings. 2 bugs found and fixed. E-Stop reset fix applied to the source after the trial; not compiled |
+| CODESYS ST — FB_SmartConveyor | Rebuild all: 0 errors / 0 warnings. Fault latch sequence tested in simulation, including Reset with E-Stop held and Start held through Reset |
+| TIA Portal SCL — FB1 port | Tested on PLCSIM V20 (trial since expired): fault latch sequence, counter rollover, both temperature alarms. 0 errors / 0 warnings. 2 bugs found and fixed. E-Stop reset and Start edge fixes applied to the source after the trial; not compiled |
 | Python monitoring pipeline | Runs on mock data; dashboard and summary checked against 3 fixture CSVs |
 | OPC UA (CODESYS) | Not working: Python client rejected with `BadIdentityTokenInvalid` |
 | OPC UA (TIA) | PLCSIM V20 Standard does not offer an OPC UA server; I did not verify beyond that. |
@@ -99,8 +100,7 @@ releasing E-Stop; I found it in a code review. I changed the condition to
 `IF FaultLatch AND ResetButton AND EStopButton THEN` in both sources
 (`EStopButton` is normally closed: TRUE = released).
 
-Test in CODESYS simulation, writing the `_Sim` inputs in `PLC_PRG`; the fixed
-block builds with 0 errors / 0 warnings:
+Test in CODESYS simulation, writing the `_Sim` inputs in `PLC_PRG`:
 
 | Step | Inputs | `FaultActive` | `Motor_Run` |
 |---|---|---|---|
@@ -119,6 +119,38 @@ in simulation. Screenshot of step 3:
 
 The SCL source has the same change, but the TIA Portal trial had expired, so
 it has not been compiled or run on PLCSIM.
+
+## Start Edge Trigger (Both Platforms, Tested in CODESYS Simulation)
+
+`StartButton` was level-triggered: with Start held while Reset cleared the
+latch, `IF StartButton AND NOT FaultLatch` set `Motor_Run` in that same scan, so
+Reset effectively restarted the motor. I added an `R_TRIG` instance `StartTrig`
+on `StartButton`, called every scan before the motor logic, and changed the
+condition to `IF StartTrig.Q AND NOT FaultLatch THEN` in both sources.
+
+Test in CODESYS simulation:
+
+| Step | Inputs | `FaultActive` | `Motor_Run` |
+|---|---|---|---|
+| 1 | Start state, E-Stop released | FALSE | FALSE |
+| 2 | E-Stop pressed | TRUE | FALSE |
+| 3 | E-Stop released, Start held | TRUE | FALSE |
+| 4 | Start still held, Reset pressed | FALSE | FALSE |
+| 5 | Reset and Start released | FALSE | FALSE |
+| 6 | New Start press, then release | FALSE | TRUE |
+
+In step 4 `StartTrig.Q` stays FALSE because Start was already TRUE before the
+latch cleared. Screenshot of step 4:
+
+![Step 4: Motor_Run stays FALSE with Start held through Reset](codesys/screenshots/watch_start_held_through_reset.png)
+
+In the same change I made the CODESYS counter assignment explicit:
+`ItemCount := WORD_TO_INT(ItemCounter.CV);`. The Standard-library `CTU` outputs
+CV as WORD and `ItemCount` is INT, which raised warning C0196 (implicit
+WORD-to-INT conversion). CV never exceeds 9999, so the conversion cannot change
+sign. After the change, Clean all + Rebuild all reports 0 errors / 0 warnings.
+The SCL source has the Start change only (`CTU_INT` already outputs INT); it
+has not been compiled.
 
 ## OPC UA: Not Working Yet
 
@@ -144,8 +176,9 @@ FALSE→TRUE transition, so dwell time does not matter.
 `StartButton` held, the motor would restart the moment E-Stop is released.
 `FaultLatch` stays set until `ResetButton`, and `Motor_Run` then still needs
 `StartButton`. Keeping Reset and Start on two inputs gives the operator a
-deliberate step between clearing the fault and running the motor, as long as
-Start is not held during Reset (see Limitations). The reset
+deliberate step between clearing the fault and running the motor; `StartTrig`
+makes that step a new Start press, so a Start held through Reset does nothing.
+The reset
 condition includes `EStopButton`, so Reset does nothing while E-Stop is still
 pressed. ISO 13849 reasoning applied in the E-Stop latch (simulation).
 
@@ -207,8 +240,7 @@ The dashboard and summary panel are checked against three fixture CSVs in
 ## Limitations
 
 - Simulation only, no hardware. The TIA Portal and PLCSIM V20 trials have expired, so the TIA tests cannot be re-run as they are.
-- The E-Stop reset fix in the SCL source has not been compiled or run on PLCSIM, and the TIA code-body screenshot shows the line before the fix.
-- `StartButton` is level-triggered: if Start is held while Reset clears the latch, the motor starts on that scan.
+- The E-Stop reset and Start edge fixes in the SCL source have not been compiled or run on PLCSIM, and the TIA code-body screenshot shows the code before both fixes.
 - No OPC UA or Modbus link: the Python pipeline reads mock data only.
 - Temperature alarms do not stop the motor.
 - No sensor wire-break detection.
