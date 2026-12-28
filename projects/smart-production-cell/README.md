@@ -6,9 +6,10 @@ github.com/Abibrdwj/plc-projects
 Conveyor station block (`FB_SmartConveyor`: E-Stop fault latch, edge-triggered
 item counter, two temperature alarms) that I wrote in CODESYS Structured Text,
 ported to Siemens TIA Portal SCL for an S7-1200, and tested on PLCSIM V20 by
-forcing inputs from a watch table. A Python pipeline logs, plots and summarises
-mock sensor data. Simulation only: CODESYS simulation and PLCSIM V20 (trial
-licence, since expired). No physical hardware. OPC UA is not working yet.
+forcing inputs from a watch table. A Python `asyncua` client reads four PLC
+variables from the CODESYS Control Win soft PLC over OPC UA and writes the Start
+input. A separate Python pipeline logs, plots and summarises mock sensor data.
+Simulation only (CODESYS, Control Win soft PLC, PLCSIM V20), no physical hardware.
 
 ## Repository Map
 
@@ -16,8 +17,8 @@ licence, since expired). No physical hardware. OPC UA is not working yet.
 smart-production-cell/
 ├── codesys/                  CODESYS ST implementation (FB_SmartConveyor)
 │   ├── ladder-v1-superseded/ Earlier Ladder Diagram version, replaced by the ST block
-│   ├── opcua-attempt/        Python asyncua client scripts (not connecting yet)
-│   └── screenshots/          Declarations, logic, device tree, E-Stop reset test, Start edge test
+│   └── screenshots/          Declarations, logic, device tree, E-Stop reset test, Start edge test, OPC UA write
+├── opcua-link/               Python asyncua client: read_conveyor.py, press_start.py
 ├── tia-portal/               TIA Portal SCL port for S7-1200 (FB_SmartConveyor.scl)
 │   └── screenshots/          Code (before the reset and Start fixes), interface, OB1 call, 8 PLCSIM watch tables
 └── python-monitoring/        Mock-data monitoring pipeline (notebook)
@@ -39,6 +40,8 @@ smart-production-cell/
 - **`SystemReady`** = no fault latch and no temperature alarm: one bit for an
   HMI to poll.
 - **Two platforms.** The same block in CODESYS ST and in TIA Portal SCL.
+- **OPC UA interface.** Python reads `Motor_Run`, `FaultActive`, `ItemCount` and
+  `SystemReady` from the soft PLC and writes `StartButton_Sim`.
 - **Python pipeline on mock data.** Generator, CSV logger, timed polling loop,
   matplotlib dashboard and alarm summary. `next_reading()` is the only function
   that produces data, so an OPC UA read can replace it without changing the
@@ -47,17 +50,17 @@ smart-production-cell/
 An earlier Ladder Diagram version is in `codesys/ladder-v1-superseded/`. I
 replaced it with the ST function block before porting to SCL.
 
-## Status at a Glance
+## Status
 
 | Layer | State |
 |---|---|
 | CODESYS ST — FB_SmartConveyor | Rebuild all: 0 errors / 0 warnings. Fault latch sequence tested in simulation, including Reset with E-Stop held and Start held through Reset |
 | TIA Portal SCL — FB1 port | Tested on PLCSIM V20 (trial since expired): fault latch sequence, counter rollover, both temperature alarms. 0 errors / 0 warnings. 2 bugs found and fixed. E-Stop reset and Start edge fixes applied to the source after the trial; not compiled |
 | Python monitoring pipeline | Runs on mock data; dashboard and summary checked against 3 fixture CSVs |
-| OPC UA (CODESYS) | Not working: Python client rejected with `BadIdentityTokenInvalid` |
+| OPC UA (CODESYS) | Read and write verified on the Control Win soft PLC: `asyncua` client reads 4 variables and writes `StartButton_Sim`. Anonymous login, no encryption |
 | OPC UA (TIA) | PLCSIM V20 Standard does not offer an OPC UA server; I did not verify beyond that. |
 
-## PLCSIM V20 Verification (Aug 2026, trial since expired)
+## PLCSIM V20 Verification (Aug 2026)
 
 I tested `FB_SmartConveyor` on S7-PLCSIM V20 (standard) by forcing inputs in a
 watch table and stepping single scans. Screenshots of 8 watch-table states are
@@ -152,19 +155,66 @@ sign. After the change, Clean all + Rebuild all reports 0 errors / 0 warnings.
 The SCL source has the Start change only (`CTU_INT` already outputs INT); it
 has not been compiled.
 
-## OPC UA: Not Working Yet
+## OPC UA Interface
 
-**First attempt — CODESYS.** My Python `asyncua` client was rejected by the
-CODESYS OPC UA server with `BadIdentityTokenInvalid`. I did not isolate whether
-the cause was the security policy, the token type or certificate trust. I then
-moved to the TIA Portal port to try OPC UA there. Scripts:
-`codesys/opcua-attempt/`.
+`FB_SmartConveyor` runs on the CODESYS Control Win V3 x64 soft PLC, which serves
+OPC UA on port 4840. The Python client in `opcua-link/` uses `asyncua` and runs on
+the same laptop.
 
-**Second attempt — TIA / PLCSIM.** PLCSIM V20 Standard does not offer an OPC UA
-server; I did not verify beyond that.
+| Symbols | Access | Used by the client |
+|---|---|---|
+| `Conveyor1` (function block instance) | Read only | Reads `Motor_Run`, `FaultActive`, `ItemCount`, `SystemReady` |
+| 6 `_Sim` inputs in `PLC_PRG` | Read/write | Writes `StartButton_Sim` |
 
-**Next step.** CODESYS Control Win OPC UA server with anonymous access enabled,
-or a login as a device user. Modbus TCP if OPC UA still fails.
+A client can request a start through `StartButton_Sim`; the PLC logic decides
+`Motor_Run`, with the fault latch still in the path.
+
+**Write test.** `press_start.py` holds `StartButton_Sim` TRUE for 0.5 s so that at
+least one PLC scan sees the rising edge, releases it and reads `Motor_Run` back:
+
+```
+Motor_Run before = False
+Motor_Run after = True
+```
+
+CODESYS online view after the run, with `StartButton` released and `Motor_Run`
+TRUE:
+
+![CODESYS online after the OPC UA write: Motor_Run TRUE](codesys/screenshots/online_motor_run_after_opcua_start.png)
+
+**Read test.** `read_conveyor.py` browses by name from the Objects folder to
+`PLC_PRG.Conveyor1` and reads four outputs. Values before and after a Start
+command given in CODESYS:
+
+| Variable | Before | After |
+|---|---|---|
+| `Motor_Run` | False | True |
+| `FaultActive` | False | False |
+| `ItemCount` | 5 | 5 |
+| `SystemReady` | True | True |
+
+**Authentication.** The runtime rejected anonymous clients with
+`BadIdentityTokenInvalid` until I enabled **Allow anonymous login** under Device →
+Change Runtime Security Policy. Soft PLC audit log before and after, shortened:
+
+```
+24 May 2026  User=[AnonymousIdentityToken], Unsupported Identitytoken type given. (OpcUa_BadIdentityTokenInvalid)
+28 Dec 2026  User=[Anonymous_OPCUAServer], Session activated. (OpcUa_Good)
+```
+
+Anonymous access without encryption is limited to this setup, where client and
+server share one laptop. On a plant network I would use a user login and an
+encrypted endpoint.
+
+**Setup.**
+
+1. `python -m pip install asyncua==3.0.1` (Python 3.11 or newer).
+2. Start the CODESYS Control Win V3 x64 soft PLC. Without a runtime licence it
+   stops after about 2 hours.
+3. Open `codesys/FB_SmartConveyor.project`, untick Online → Simulation, connect
+   to the soft PLC and enable anonymous login as above.
+4. Log in, download and start the program.
+5. Run `python opcua-link/read_conveyor.py` and `python opcua-link/press_start.py`.
 
 ## Engineering Decisions
 
@@ -229,11 +279,7 @@ The dashboard and summary panel are checked against three fixture CSVs in
 
 ## Roadmap
 
-- **Done — CODESYS ST block.** 0 errors / 0 warnings.
-- **Done — TIA Portal SCL port.** Tested on PLCSIM V20 (trial since expired; SCL before the reset fix), 0 errors / 0 warnings.
-- **Done — Python monitoring pipeline (mock data).** Generation → logging → polling → dashboard → alarm summary.
-- **Next step — CODESYS OPC UA.** CODESYS Control Win OPC UA server + Python `asyncua` client reading and writing conveyor variables. First pass hit `BadIdentityTokenInvalid`; the fix to try is anonymous access or a device-user login. Fallback: Modbus TCP.
-- **Then — pytest suite.** 6–8 test cases against the conveyor logic in simulation: E-Stop mid-run, start while latched, reset with E-Stop still pressed, one count per rising edge, 9999 rollover, temperature thresholds. Plus a short test report.
+- **Next step — pytest suite.** 6–8 test cases against the conveyor logic in simulation: E-Stop mid-run, start while latched, reset with E-Stop still pressed, one count per rising edge, 9999 rollover, temperature thresholds. Plus a short test report.
 - **Later — multi-machine handling.** Several simulated machines feeding the same logging and alarm layer.
 - **Later — reliability hardening.** Reconnect after disconnect, malformed-read handling, locked-file handling.
 
@@ -241,13 +287,13 @@ The dashboard and summary panel are checked against three fixture CSVs in
 
 - Simulation only, no hardware. The TIA Portal and PLCSIM V20 trials have expired, so the TIA tests cannot be re-run as they are.
 - The E-Stop reset and Start edge fixes in the SCL source have not been compiled or run on PLCSIM, and the TIA code-body screenshot shows the code before both fixes.
-- No OPC UA or Modbus link: the Python pipeline reads mock data only.
+- OPC UA runs on one laptop with anonymous login and no encryption (security policy None).
+- The Python monitoring pipeline reads mock data only; the OPC UA scripts are separate from it.
+- The counter also counts while `Motor_Run` is FALSE.
 - Temperature alarms do not stop the motor.
 - No sensor wire-break detection.
 
 ## Stack
 
 CODESYS V3 (IEC 61131-3, Structured Text) · Siemens TIA Portal V20 (SCL) ·
-S7-1200 CPU 1214C · PLCSIM V20 · Python (matplotlib, csv) · Git
-
-`asyncua` (client written against CODESYS; not connecting yet)
+S7-1200 CPU 1214C · PLCSIM V20 · OPC UA · Python (asyncua, matplotlib, csv) · Git
