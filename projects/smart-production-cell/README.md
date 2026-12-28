@@ -177,21 +177,20 @@ Motor_Run before = False
 Motor_Run after = True
 ```
 
-CODESYS online view after the run, with `StartButton` released and `Motor_Run`
-TRUE:
-
-![CODESYS online after the OPC UA write: Motor_Run TRUE](codesys/screenshots/online_motor_run_after_opcua_start.png)
-
 **Read test.** `read_conveyor.py` browses by name from the Objects folder to
-`PLC_PRG.Conveyor1` and reads four outputs. Values before and after a Start
-command given in CODESYS:
+`PLC_PRG.Conveyor1` and reads four outputs. Values before and after
+`press_start.py`:
 
 | Variable | Before | After |
 |---|---|---|
 | `Motor_Run` | False | True |
 | `FaultActive` | False | False |
-| `ItemCount` | 5 | 5 |
+| `ItemCount` | 0 | 0 |
 | `SystemReady` | True | True |
+
+CODESYS online view (left) and script output (right) from the same run:
+
+![OPC UA test: CODESYS online with Motor_Run TRUE, and the Python read, write and read output](codesys/screenshots/opcua_start_codesys_and_python.png)
 
 **Authentication.** The runtime rejected anonymous clients with
 `BadIdentityTokenInvalid` until I enabled **Allow anonymous login** under Device →
@@ -215,6 +214,11 @@ encrypted endpoint.
    to the soft PLC and enable anonymous login as above.
 4. Log in, download and start the program.
 5. Run `python opcua-link/read_conveyor.py` and `python opcua-link/press_start.py`.
+
+After changing access rights in the Symbol Configuration, do a full download. In
+my setup an online change updated only the running application: after a soft PLC
+restart, the old boot application loaded and reads failed with
+`BadUserAccessDenied`.
 
 ## Engineering Decisions
 
