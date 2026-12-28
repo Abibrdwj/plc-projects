@@ -4,5 +4,7 @@
 *.bootinfo_guids
 *.compileinfo
 *.precompilecache
+*.Device.Application.xml
+__pycache__/
 .ipynb_checkpoints/
 learning/
