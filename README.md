@@ -41,14 +41,10 @@ PLCSIM where timing mattered. The PLCSIM watch table exposed a missing
 0 errors / 0 warnings.
 
 **OPC UA on the CODESYS Control Win soft PLC:** `press_start.py` holds
-`StartButton_Sim` TRUE for 0.5 s and the PLC logic starts the motor.
+`StartButton_Sim` TRUE for 0.5 s and the PLC logic starts the motor. CODESYS
+online view on the left, script output from the same run on the right.
 
-```
-Motor_Run before = False
-Motor_Run after = True
-```
-
-![CODESYS online after the OPC UA write: Motor_Run TRUE](projects/smart-production-cell/codesys/screenshots/online_motor_run_after_opcua_start.png)
+![OPC UA test: CODESYS online with Motor_Run TRUE, and the Python read, write and read output](projects/smart-production-cell/codesys/screenshots/opcua_start_codesys_and_python.png)
 
 **CODESYS simulation:** E-Stop pressed, Reset and Start held — `FaultLatch`
 stays TRUE and `Motor_Run` stays FALSE.
